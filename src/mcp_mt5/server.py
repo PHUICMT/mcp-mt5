@@ -1136,7 +1136,7 @@ def validate_tester_ini(
 def format_mql(
     source: Annotated[str, Field(description='Absolute Windows path to the .mq4/.mq5/.mqh source file.')],
     style: Annotated[Optional[str], Field(description='clang-format style string; defaults to an MQL-friendly LLVM-based profile.')] = None,
-    write: Annotated[bool, Field(description='false = report/diff only (default); true = overwrite the file in its original encoding.')] = True,
+    write: Annotated[bool, Field(description='false = report/diff only (default); true = overwrite the file in its original encoding.')] = False,
 ) -> dict[str, Any]:
     """Format an MQL file with clang-format (MQL literals such as D'…' and `input group` lines are protected).
 

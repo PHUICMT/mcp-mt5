@@ -171,3 +171,10 @@ async def test_legacy_aliases_are_marked_deprecated_and_forward(session, fake_la
     assert r.isError is False and r.structuredContent["inputs"][0]["name"] == "InpX"
     r = await session.call_tool("lint_basic", {"source": str(src)})
     assert r.isError is False and "findings" in r.structuredContent
+
+
+async def test_tools_that_rewrite_source_files_preview_by_default():
+    tools = {tool.name: tool for tool in await server.mcp.list_tools()}
+    assert tools["format_mql"].inputSchema["properties"]["write"]["default"] is False
+    for name in ("rename_symbol", "extract_function"):
+        assert tools[name].inputSchema["properties"]["dry_run"]["default"] is True

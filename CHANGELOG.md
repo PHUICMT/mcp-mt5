@@ -25,6 +25,10 @@ Evidence layer. A result is only worth comparing when you know what run produced
   a parser fix can be re-run over old runs instead of silently changing their meaning.
 - `read_tester_report` returns `period` split into timeframe and the dates the report covers.
 
+### Fixed
+- `format_mql` is a dry run unless `write=true`, as its description and the README have said since 0.4.2.
+  The tool itself defaulted to `write=true` and rewrote the source.
+
 ### Security
 - `compile(log_file=...)` accepts only a `.log` file in the source folder (or below it) or in
   `MT5_WORK_DIR`. Before, MetaEditor could be pointed at any path and would replace the file there,
