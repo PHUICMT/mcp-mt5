@@ -15,3 +15,5 @@ venv/
 *.log
 *.ex5
 *.ex4
+.mt5tmp/
+.local/
