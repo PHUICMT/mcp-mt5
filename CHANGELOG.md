@@ -8,7 +8,8 @@ Evidence layer. A result is only worth comparing when you know what run produced
 - **`date_range` on every backtest run**: what the ini asked for, what the run actually covered,
   and `matched`. The effective range is taken from the report's `Period:` cell, falling back to the
   tester journal's `start time changed to …`. A run that quietly covered a shorter period now says so
-  in `warnings` instead of looking like a normal result.
+  in `warnings` instead of looking like a normal result. Without dates from a report `matched` is null and
+  the effective range is empty: the requested dates are never passed off as covered.
 - **`provenance` on every backtest run**: the ini path and its sha256, the `[Tester]` fields, the
   `.ex5` that ran (path, sha256, mtime), and the terminal (exe, data folder, hash, edition, build
   parsed from the journal, `[Common] Server`). Credentials are never recorded. Persisted with the run
@@ -20,7 +21,8 @@ Evidence layer. A result is only worth comparing when you know what run produced
 - **`diff_runs`** (new tool, 28 total): compare two runs across code, config and environment before
   comparing their numbers. `attributable` is true only when a single axis changed over the same
   effective period; otherwise `conclusion` says what changed and that the evidence cannot explain the
-  difference. Two runs with no recorded difference are reported as noise, not explained.
+  difference. Two runs with no recorded difference are reported as noise, not explained. A run that did
+  not finish or left no report is never used to explain anything.
 - `parser_version` alongside every parsed result (`read_tester_report`, journal notes, run records), so
   a parser fix can be re-run over old runs instead of silently changing their meaning.
 - `read_tester_report` returns `period` split into timeframe and the dates the report covers.
@@ -35,6 +37,8 @@ Evidence layer. A result is only worth comparing when you know what run produced
 ### Fixed
 - `format_mql` is a dry run unless `write=true`, as its description and the README have said since 0.4.2.
   The tool itself defaulted to `write=true` and rewrote the source.
+- A backtest that times out or is cancelled no longer leaves `metatester64.exe` running.
+- A run without a report, or a terminal that could not log in to its trade server, now says so in `warnings`.
 
 ### Security
 - `compile(log_file=...)` accepts only a `.log` file in the source folder (or below it) or in

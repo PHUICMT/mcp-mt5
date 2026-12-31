@@ -109,11 +109,14 @@ def _ini(tmp_path: Path, from_date="2020.01.01", to_date="2024.01.01") -> Path:
     return p
 
 
-def test_date_range_matches_when_nothing_moved(tmp_path: Path):
-    out = server._date_range(_ini(tmp_path), {}, None)
-    assert out["matched"] is True
+@pytest.mark.parametrize("period", [None, "H1"])
+def test_date_range_is_unknown_without_dates_from_a_report(tmp_path: Path, period):
+    report = _report(tmp_path, "r.htm", period=period) if period else None
+    out = server._date_range(_ini(tmp_path), {}, report)
+    assert out["matched"] is None
     assert out["requested"] == {"from": "2020.01.01", "to": "2024.01.01"}
-    assert out["source"] == "ini"
+    assert out["effective"] == {"from": None, "to": None}
+    assert out["source"] == "unknown"
 
 
 def test_journal_start_time_change_marks_the_range_unmatched(tmp_path: Path):
@@ -175,11 +178,12 @@ def test_provenance_never_records_credentials(tmp_path: Path, fake_layout):
 # -- diff_runs -------------------------------------------------------------------------
 
 def _run_json(tmp_path: Path, name: str, *, ea_hash="aaa", cfg_hash="ccc", build=6162,
-              report=None, effective=("2020.01.01", "2024.01.01"), matched=True) -> str:
+              report="C:/moved/report.htm", effective=("2020.01.01", "2024.01.01"), matched=True,
+              status="completed") -> str:
     import json
     rec = {
         "run_id": name,
-        "status": "completed",
+        "status": status,
         "result": {
             "report_path": None if report is None else str(report),
             "date_range": {
@@ -236,6 +240,27 @@ def test_diff_runs_says_noise_when_nothing_differs(tmp_path: Path):
     assert out["differences"] == []
     assert out["attributable"] is False
     assert "noise" in out["conclusion"]
+
+
+@pytest.mark.parametrize("cfg_hash", ["ccc", "changed"])
+def test_diff_runs_draws_no_conclusion_from_runs_that_failed(tmp_path: Path, cfg_hash):
+    failed = {"report": None, "effective": (None, None), "matched": None, "status": "timeout"}
+    a = _run_json(tmp_path, "a", **failed)
+    b = _run_json(tmp_path, "b", cfg_hash=cfg_hash, **failed)
+    out = server.diff_runs(a, b)
+    assert out["attributable"] is False
+    assert any("did not finish" in blocker and "timeout" in blocker for blocker in out["blockers"])
+    assert any("no report" in blocker for blocker in out["blockers"])
+    assert "effective_range" in out["unknown_fields"]
+    assert "does not explain" in out["conclusion"] and "noise" not in out["conclusion"]
+
+
+def test_diff_runs_needs_a_report_from_both_runs(tmp_path: Path):
+    a = _run_json(tmp_path, "a")
+    b = _run_json(tmp_path, "b", ea_hash="bbb", report=None, effective=(None, None), matched=None)
+    out = server.diff_runs(a, b)
+    assert out["attributable"] is False
+    assert [blocker for blocker in out["blockers"] if b in blocker and a not in blocker]
 
 
 def test_diff_runs_rejects_an_unknown_reference():

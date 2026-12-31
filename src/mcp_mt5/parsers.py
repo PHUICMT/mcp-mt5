@@ -322,7 +322,9 @@ def iter_journal_lines(text: str, date: str | None = None) -> Iterator[dict]:
             yield {"ts": m.group("ts"), "source": "", "message": m.group("msg")}
 
 
+_LOGIN_SUCCEEDED = re.compile(r"\bauthorized on\s+\S+", re.IGNORECASE)
 _JOURNAL_NOTE_PATTERNS = {
+    "login_failed": re.compile(r"authorization on\s+(\S+)\s+failed\s*\(([^)\n]*)\)", re.IGNORECASE),
     "start_time_changed": re.compile(r"start time changed to\s+(.+?)\s+to provide data", re.IGNORECASE),
     "history_begins": re.compile(r"history (?:data )?begins from\s+(\S+(?:\s+\d{2}:\d{2})?)", re.IGNORECASE),
     "history_synchronized": re.compile(r"history synchronized from\s+(\S+)\s+to\s+(\S+)", re.IGNORECASE),
@@ -348,6 +350,8 @@ def parse_tester_journal_notes(text: str) -> dict:
     notes: dict = {}
     warnings: list[str] = []
     for line in text.splitlines():
+        if _LOGIN_SUCCEEDED.search(line):
+            notes.pop("login_failed", None)  # a later attempt worked
         for key, pat in _JOURNAL_NOTE_PATTERNS.items():
             m = pat.search(line)
             if not m:
@@ -360,6 +364,11 @@ def parse_tester_journal_notes(text: str) -> dict:
                 notes[key] = value           # keep the last state (started -> completed)
             else:
                 notes.setdefault(key, value)
+    if "login_failed" in notes and "test_passed" not in notes:
+        warnings.append(
+            f"the terminal could not log in to the trade server: {notes['login_failed']}. The tester cannot "
+            "download history without it. Log in to a working demo account in the terminal, then run again."
+        )
     if "start_time_changed" in notes:
         warnings.append(
             f"tester moved the start date to {notes['start_time_changed']} because history was "

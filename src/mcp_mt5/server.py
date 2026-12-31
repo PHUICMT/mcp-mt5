@@ -213,16 +213,17 @@ def _date_range(cfg: Path, notes: dict, report: Optional[Path]) -> dict[str, Any
     The tester moves `FromDate` on its own when history does not reach back that far, finishes
     cleanly and writes a normal report, so two runs can look comparable while covering different
     periods. `matched=False` means any comparison against another run is answering a different
-    question than the one asked.
+    question than the one asked. `matched=None` means nothing says what was covered: the run left no
+    report, or a report without dates. The dates the ini asked for are never passed off as covered.
     """
     req_from = (_ini_get(cfg, "Tester", "FromDate") or "").strip() or None
     req_to = (_ini_get(cfg, "Tester", "ToDate") or "").strip() or None
     out: dict[str, Any] = {
         "requested": {"from": req_from, "to": req_to},
-        "effective": {"from": req_from, "to": req_to},
+        "effective": {"from": None, "to": None},
         "requested_known": bool(req_from or req_to),
-        "matched": True,
-        "source": "ini",
+        "matched": None,
+        "source": "unknown",
     }
     moved = notes.get("start_time_changed")
     if isinstance(moved, str) and moved.strip():
@@ -233,7 +234,7 @@ def _date_range(cfg: Path, notes: dict, report: Optional[Path]) -> dict[str, Any
         period = _report_period(report)
         if period.get("from"):
             out["report_period"] = period
-            out["effective"] = {"from": period["from"], "to": period.get("to") or out["effective"]["to"]}
+            out["effective"] = {"from": period["from"], "to": period.get("to")}
             out["source"] = "report:period"
             if out["requested_known"]:
                 out["matched"] = (_same_day(req_from, period.get("from"))
@@ -426,7 +427,9 @@ def _finalize_run(L: MT5Layout, cfg: Path, portable: bool) -> "Callable[[Run], d
             report_path = str(fresh[0]) if fresh else None
         date_range = _date_range(cfg, journal["notes"], Path(report_path) if report_path else None)
         warnings = list(journal["warnings"])
-        if not date_range["matched"] and date_range["source"] == "report:period":
+        if report_path is None:
+            warnings.append("the run left no report, so there is no result and the period it covered is unknown")
+        if date_range["matched"] is False and date_range["source"] == "report:period":
             warnings.append(
                 f"the run covered {date_range['effective']['from']}-{date_range['effective']['to']}, not the "
                 f"requested {date_range['requested']['from']}-{date_range['requested']['to']}; comparing it "
@@ -605,7 +608,7 @@ def kill_terminal(
     try:
         if _spawned_pids and not all_instances:
             for pid in sorted(_spawned_pids):
-                proc = subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, text=True)
+                proc = subprocess.run(["taskkill", "/F", "/PID", str(pid), "/T"], capture_output=True, text=True)
                 results.append({"pid": pid, "returncode": proc.returncode, "stdout": proc.stdout.strip()})
             _spawned_pids.clear()
             return {"killed": results, "scope": "spawned_by_server"}
@@ -1046,9 +1049,13 @@ def diff_runs(
 
     ra, rb = a.get("date_range") or {}, b.get("date_range") or {}
     ea, eb = ra.get("effective") or {}, rb.get("effective") or {}
-    if ea and eb and ea != eb:
+    if not ea.get("from") or not eb.get("from"):
+        unknown.append("effective_range")
+    elif ea != eb:
         differences.append({"field": "effective_range", "axis": "config", "a": ea, "b": eb})
-    unmatched = [ref for ref, r in ((run_a, ra), (run_b, rb)) if r and not r.get("matched", True)]
+    unmatched = [ref for ref, r in ((run_a, ra), (run_b, rb)) if r.get("matched") is False]
+    unfinished = [f"{ref} ({run.get('status')})" for ref, run in ((run_a, a), (run_b, b)) if run.get("status") != "completed"]
+    without_report = [ref for ref, run in ((run_a, a), (run_b, b)) if not run.get("report_path")]
 
     report_comparison = None
     for path_a, path_b in ((a.get("report_path"), b.get("report_path")),):
@@ -1057,6 +1064,10 @@ def diff_runs(
 
     axes = sorted({d["axis"] for d in differences})
     blockers: list[str] = []
+    if unfinished:
+        blockers.append(f"the run did not finish: {', '.join(unfinished)}")
+    if without_report:
+        blockers.append(f"there is no result to compare, because no report was left by: {', '.join(without_report)}")
     if not pa or not pb:
         blockers.append("one of the runs has no provenance recorded, so what changed is unknown")
     if unmatched:

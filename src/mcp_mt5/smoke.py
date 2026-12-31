@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Optional
 
 from .parsers import parse_compile_log, parse_tester_journal_notes, read_text_auto
+from .process_tree import stop_process_tree
 from .winpath import win_path
 from .workdir import workdir
 
@@ -117,7 +118,7 @@ def run_terminal(terminal: Path, config: Path, timeout_sec: int,
     try:
         rc = proc.wait(timeout=timeout_sec)
     except subprocess.TimeoutExpired:
-        proc.kill()
+        stop_process_tree(proc)
         rc = None
     finally:
         spawned_pids.discard(proc.pid)

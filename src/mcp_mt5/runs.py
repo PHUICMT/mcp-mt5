@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from . import smoke as _smoke
+from .process_tree import stop_process_tree
 from .winpath import win_path
 from .workdir import workdir
 
@@ -102,7 +103,7 @@ class RunRegistry:
             run.returncode = proc.wait(timeout=run.timeout_sec)
             outcome = "completed"
         except subprocess.TimeoutExpired:
-            proc.kill()
+            stop_process_tree(proc)
             run.returncode = -1
             outcome = "timeout"
         run.finished = time.time()
@@ -124,7 +125,7 @@ class RunRegistry:
             proc = self._procs.get(run_id)
         if proc is not None and proc.poll() is None:
             run.status = "cancelled"
-            proc.kill()
+            stop_process_tree(proc)
         return run
 
     # -- queries ---------------------------------------------------------------------

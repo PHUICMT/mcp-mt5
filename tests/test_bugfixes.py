@@ -632,6 +632,6 @@ def test_run_registry_reads_only_appended_log_text(fake_layout, tmp_path: Path, 
 
     monkeypatch.setattr(subprocess, "Popen", FakeProc)
     out = anyio.run(server.run_backtest_impl, str(cfg), True, 60, False, None, 0.01)
-    assert out["warnings"] == []                     # the earlier failure in the same daily file is ignored
+    assert not any("synchronize" in warning for warning in out["warnings"])  # the earlier failure in the same daily file is ignored
     assert out["journal_notes"]["test_passed"] == "0:00:00.200."
     assert "retried_after_history_sync" not in out
