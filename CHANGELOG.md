@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Security
+- `deploy(name=...)` and `compile_and_deploy(ea_name=...)` accept only a plain file name with the same
+  extension as the file being copied. Before, a name such as `..\..\x.bat` or an absolute path was joined
+  as it was, so the copy could land outside `Experts/` or `Include/`. The deprecated `deploy_ea` and
+  `install_include` go through the same check. A name with a subfolder (`Sub\MyEA.ex5`) is now refused.
+
 ## 0.5.0 — 2026-09-04
 
 Protocol-quality release. The tool surface shrinks from 39 to 27 so the catalogue costs less

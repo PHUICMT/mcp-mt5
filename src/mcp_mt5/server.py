@@ -25,6 +25,7 @@ from .parsers import (
     write_text_preserving,
     iter_journal_lines,
 )
+from .target_name import target_file_name
 from .winpath import win_path
 from .workdir import workdir
 from . import analysis as _analysis
@@ -674,20 +675,22 @@ def patch_tester_ini(
 @mcp.tool(annotations=_DESTRUCTIVE)
 def compile_and_deploy(
     source: Annotated[str, Field(description='Absolute Windows path to the .mq4/.mq5/.mqh source file.')],
-    ea_name: Annotated[Optional[str], Field(description='File name for the binary inside Experts/; defaults to <stem>.ex5.')] = None,
+    ea_name: Annotated[Optional[str], Field(description='Plain file name for the binary inside Experts/ (no folder or drive, same extension as the binary); defaults to <stem>.ex5.')] = None,
 ) -> dict[str, Any]:
     """Compile a source and, if it succeeds, copy the fresh binary into the terminal's Experts/ folder.
 
     Use this before `run_backtest` or `smoke_test`. Returns the `compile` result plus `deploy`;
     `ok` is false if either stage failed (compile errors are in `compile.errors`).
     """
+    src = Path(source)
+    ext = ".ex5" if layout().edition == "mt5" else ".ex4"
+    binary = src.with_suffix(ext)
+    target_file_name(ea_name, default=binary.name, extension=ext)  # refuse a bad name before spending a compile
+
     res = compile(source)
     if not res.get("ok"):
         return {"compile": res, "deploy": None, "ok": False}
 
-    src = Path(source)
-    ext = ".ex5" if layout().edition == "mt5" else ".ex4"
-    binary = src.with_suffix(ext)
     if not binary.exists():
         return {"compile": res, "deploy": {"error": f"binary not found: {binary}"}, "ok": False}
 
@@ -702,7 +705,7 @@ def compile_and_deploy(
 @mcp.tool(annotations=_DESTRUCTIVE)
 def deploy(
     file: Annotated[str, Field(description='Absolute path to a compiled .ex4/.ex5 (goes to Experts/) or a .mqh header (goes to Include/).')],
-    name: Annotated[Optional[str], Field(description='File name to use in the target folder; defaults to the source file name.')] = None,
+    name: Annotated[Optional[str], Field(description='Plain file name to use in the target folder (no folder or drive, same extension as the file); defaults to the source file name.')] = None,
 ) -> dict[str, Any]:
     """Copy a compiled EA into the terminal's Experts/ folder or a .mqh header into Include/, chosen by extension.
 
@@ -719,8 +722,9 @@ def deploy(
         target_dir = L.include_dir
     else:
         raise ToolError(f"unsupported extension {ext}: expected .ex4/.ex5 (Experts) or .mqh (Include)")
+    target_name = target_file_name(name, default=src.name, extension=ext)
     target_dir.mkdir(parents=True, exist_ok=True)
-    target = target_dir / (name or src.name)
+    target = target_dir / target_name
     shutil.copy2(src, target)
     return {"copied_to": str(target), "size": target.stat().st_size, "kind": "expert" if ext != ".mqh" else "include"}
 
