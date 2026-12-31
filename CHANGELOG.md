@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 (2026-12-31)
 
 ### Security
 - `deploy(name=...)` and `compile_and_deploy(ea_name=...)` accept only a plain file name with the same
