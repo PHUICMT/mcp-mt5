@@ -1,6 +1,7 @@
 """Wire-level tests: what an MCP client actually sees from this server (in-process, no subprocess)."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,12 @@ from mcp_mt5.paths import MT5Layout
 
 pytestmark = pytest.mark.anyio
 
-EXPECTED_TOOL_COUNT = 28 + (len(server.LEGACY_TOOL_NAMES) if server.LEGACY_TOOLS_ENABLED else 0)
+EXPECTED_TOOL_COUNT = 28
+REMOVED_TOOL_NAMES = (
+    "syntax_check", "deploy_ea", "install_include", "extract_inputs", "resolve_includes", "extract_doc",
+    "find_symbol", "find_magic_collision", "lint_basic", "check_deprecated", "code_metrics", "format_check",
+    "parse_optimization", "top_passes", "regression_check", "list_backtests",
+)
 
 
 @pytest.fixture
@@ -160,21 +166,15 @@ async def test_report_is_exposed_as_resource_not_inline_html(session, fake_layou
     assert "trades" in detailed.structuredContent and len(detailed.structuredContent["raw_truncated"]) == 100
 
 
-@pytest.mark.skipif(not server.LEGACY_TOOLS_ENABLED, reason="legacy aliases disabled via MCP_MT5_LEGACY_TOOLS=0")
-async def test_legacy_aliases_are_marked_deprecated_and_forward(session, fake_layout, tmp_path: Path):
-    tools = {t.name: t for t in (await session.list_tools()).tools}
-    for name in server.LEGACY_TOOL_NAMES:
-        assert name in tools and tools[name].description.startswith("DEPRECATED (removed in 0.6.0)")
-    src = tmp_path / "ea.mq5"
-    src.write_text("input int InpX = 1;\nvoid OnTick() { int y = InpX; }\n", encoding="utf-8")
-    r = await session.call_tool("extract_inputs", {"source": str(src)})
-    assert r.isError is False and r.structuredContent["inputs"][0]["name"] == "InpX"
-    r = await session.call_tool("lint_basic", {"source": str(src)})
-    assert r.isError is False and "findings" in r.structuredContent
-
-
 async def test_tools_that_rewrite_source_files_preview_by_default():
     tools = {tool.name: tool for tool in await server.mcp.list_tools()}
     assert tools["format_mql"].inputSchema["properties"]["write"]["default"] is False
     for name in ("rename_symbol", "extract_function"):
         assert tools[name].inputSchema["properties"]["dry_run"]["default"] is True
+
+
+async def test_removed_names_are_gone_and_never_recommended():
+    tools = await server.mcp.list_tools()
+    assert not {tool.name for tool in tools} & set(REMOVED_TOOL_NAMES)
+    shown_to_clients = " ".join([server.mcp.instructions or "", *(tool.description or "" for tool in tools)])
+    assert [name for name in REMOVED_TOOL_NAMES if re.search(rf"\b{name}\b", shown_to_clients)] == []

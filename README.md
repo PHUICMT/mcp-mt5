@@ -27,7 +27,7 @@ For runtime trading, pair this with a live-trading MCP — they target different
 
 ## Tools
 
-28 tools (plus 16 deprecated aliases until 0.6.0) and 2 resource templates. Every tool carries MCP annotations (read-only / destructive hints), a typed output schema and per-parameter descriptions; failures are reported as tool errors, never as a normal result with an `error` key.
+28 tools and 2 resource templates. Every tool carries MCP annotations (read-only / destructive hints), a typed output schema and per-parameter descriptions; failures are reported as tool errors, never as a normal result with an `error` key.
 
 ### 🔍 Discovery & terminal selection
 
@@ -91,11 +91,11 @@ For runtime trading, pair this with a live-trading MCP — they target different
 | `mt5://log/{mode}` | Last 500 lines of `livelog`, `journal`, `terminal` or `tester` |
 | `mt5://report/{id}` | Full HTML of a report returned by `read_tester_report` / `get_backtest` (`latest` = newest on disk) |
 
-### Deprecated aliases (removed in 0.6.0)
+### Upgrading from 0.5.x or older
 
-The pre-0.5.0 tool names still work in 0.5.x as thin wrappers whose descriptions start with `DEPRECATED`. Set `MCP_MT5_LEGACY_TOOLS=0` to hide them and shrink the tool catalogue to the 28 tools above.
+The tool names from before 0.5.0 were removed in 0.6.0, and `MCP_MT5_LEGACY_TOOLS` no longer does anything.
 
-| Deprecated name | Use instead |
+| Removed name | Use instead |
 |---|---|
 | `syntax_check` | `compile(syntax_only=true)` |
 | `deploy_ea`, `install_include` | `deploy` |

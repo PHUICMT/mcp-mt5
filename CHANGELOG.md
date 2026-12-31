@@ -25,6 +25,13 @@ Evidence layer. A result is only worth comparing when you know what run produced
   a parser fix can be re-run over old runs instead of silently changing their meaning.
 - `read_tester_report` returns `period` split into timeframe and the dates the report covers.
 
+### Removed (breaking)
+- The 16 tool names from before 0.5.0, deprecated since 0.5.0: `syntax_check`, `deploy_ea`, `install_include`,
+  `extract_inputs`, `resolve_includes`, `extract_doc`, `find_symbol`, `find_magic_collision`, `lint_basic`,
+  `check_deprecated`, `code_metrics`, `format_check`, `parse_optimization`, `top_passes`, `regression_check`
+  and `list_backtests`. The README lists what to use instead. `MCP_MT5_LEGACY_TOOLS` no longer does anything.
+- The `exts` filter of `find_symbol` has no replacement: `inspect_source` searches `.mq4`, `.mq5` and `.mqh`.
+
 ### Fixed
 - `format_mql` is a dry run unless `write=true`, as its description and the README have said since 0.4.2.
   The tool itself defaulted to `write=true` and rewrote the source.

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import shutil
 import subprocess
 import time
@@ -48,7 +47,7 @@ MetaTrader 4/5 build-and-test harness. It drives MetaEditor64.exe and terminal64
 Windows machine; it never connects to a broker or places live orders.
 
 Typical loop: env_info -> compile (or compile_and_deploy) -> patch_tester_ini -> run_backtest
--> read_tester_report -> compare_reports / regression_check -> edit source -> repeat.
+-> read_tester_report -> compare_reports -> edit source -> repeat.
 smoke_test does compile + deploy + 1-day backtest + journal scan in one call.
 
 Rules:
@@ -533,7 +532,7 @@ async def run_backtest(
 ) -> dict[str, Any]:
     """Run a Strategy Tester backtest headlessly from a tester.ini and wait for it to finish.
 
-    Requires the EA to be deployed first (`compile_and_deploy` / `deploy_ea`) and
+    Requires the EA to be deployed first (`compile_and_deploy` / `deploy`) and
     `ShutdownTerminal=1` in the ini, otherwise the call runs until `timeout_sec`.
     Typically 1-30 minutes; progress notifications are sent every few seconds while waiting.
     If the tester reports "cannot synchronize history" (first headless start after login), the run
@@ -690,8 +689,8 @@ def read_tester_report(
 
     Prefer passing the `report_path` returned by `run_backtest`/`get_backtest`; without `path`
     the newest report on disk is used, which may belong to an older run. `summary` values are
-    the strings printed in the report ("10 000.00", "359.61 (3.34%)"); use `compare_reports` /
-    `regression_check` for numeric comparison. Read the `mt5://report/{id}` resource only when
+    the strings printed in the report ("10 000.00", "359.61 (3.34%)"); use `compare_reports`
+    for numeric comparison. Read the `mt5://report/{id}` resource only when
     you need the original HTML.
     """
     L = layout()
@@ -867,7 +866,7 @@ def inspect_source(
 ) -> dict[str, Any]:
     """Read-only facts about MQL source: `input` declarations, #include tree (with missing files), MetaEditor doc blocks, symbol usages, duplicate magic numbers.
 
-    Replaces extract_inputs / resolve_includes / extract_doc / find_symbol / find_magic_collision.
+    At least one of `source` and `root` is required.
     """
     if not source and not root:
         raise ToolError("provide `source` (file) and/or `root` (folder)")
@@ -905,7 +904,7 @@ def analyze_mql(
 ) -> dict[str, Any]:
     """Static checks on MQL source without compiling: structural lint (missing OnInit/OnTick, unused inputs, hardcoded magic/symbol), MT4-style deprecated API calls with MT5 replacements, and size/nesting metrics.
 
-    Replaces lint_basic / check_deprecated / code_metrics. Use `compile(syntax_only=true)` for real compiler diagnostics.
+    Use `compile(syntax_only=true)` for real compiler diagnostics.
     """
     if not source and not root:
         raise ToolError("provide `source` (file) or `root` (folder)")
@@ -939,7 +938,7 @@ def read_optimization(
     """Read an MT5 optimisation cache (.opt): header, optimised inputs, pass count and the top N passes by `criterion`.
 
     Ranking uses every pass in the cache. The best pass of a genetic run is a biased sample;
-    prefer robust neighbourhoods over the single top row. Replaces parse_optimization / top_passes.
+    prefer robust neighbourhoods over the single top row.
     """
     L = layout()
     target = path or _optimization.find_latest_opt(L.tester_dir, expert=expert, symbol=symbol, period=period)
@@ -967,7 +966,7 @@ def compare_reports(
     the change under test. With `guards`, a profit-style metric below its threshold or a drawdown/loss
     metric above it is a violation, and an incomparable pair is itself a violation. Accepting only
     improvements across many iterations is selection bias; treat guards as a sanity gate, not proof of
-    robustness. Replaces regression_check.
+    robustness.
     """
     out = _raise_if_error(_reports.compare_reports(baseline, candidate))
     if guards is not None:
@@ -1141,7 +1140,6 @@ def format_mql(
     """Format an MQL file with clang-format (MQL literals such as D'…' and `input group` lines are protected).
 
     Default is a dry run reporting whether the file would change; pass `write=true` to apply.
-    Replaces format_check.
     """
     return _raise_if_error(_formatting.format_mql(source, style=style, write=write))
 
@@ -1315,122 +1313,6 @@ def report_resource(report_id: str) -> str:
     if p is None or not p.exists():
         return f"(unknown or expired report id {report_id}; call read_tester_report again)"
     return read_text_auto(p)
-
-
-# ---------------------------------------------------------------------------
-# Deprecated aliases (0.5.x): the pre-0.5.0 tool names, forwarding to the consolidated tools.
-# They are removed in 0.6.0. Set MCP_MT5_LEGACY_TOOLS=0 to hide them and save context.
-# ---------------------------------------------------------------------------
-
-LEGACY_TOOLS_ENABLED = os.environ.get("MCP_MT5_LEGACY_TOOLS", "1").lower() not in ("0", "false", "no", "off")
-LEGACY_TOOL_NAMES = (
-    "syntax_check", "deploy_ea", "install_include", "extract_inputs", "resolve_includes", "extract_doc",
-    "find_symbol", "find_magic_collision", "lint_basic", "check_deprecated", "code_metrics", "format_check",
-    "parse_optimization", "top_passes", "regression_check", "list_backtests",
-)
-_SRC = Annotated[str, Field(description="Absolute Windows path to the .mq4/.mq5/.mqh source file.")]
-_ROOT = Annotated[str, Field(description="Absolute path to the project folder to scan recursively.")]
-
-if LEGACY_TOOLS_ENABLED:
-
-    @mcp.tool(annotations=_RUN)
-    def syntax_check(source: _SRC, timeout_sec: Annotated[int, Field(description="Give up after this many seconds.")] = 60) -> dict[str, Any]:
-        """DEPRECATED (removed in 0.6.0): use compile(source, syntax_only=true)."""
-        return compile(source, timeout_sec=timeout_sec, syntax_only=True)
-
-    @mcp.tool(annotations=_DESTRUCTIVE)
-    def deploy_ea(source_ex: Annotated[str, Field(description="Absolute path to the compiled .ex4/.ex5 binary.")],
-                  name: Annotated[Optional[str], Field(description="File name to use inside Experts/.")] = None) -> dict[str, Any]:
-        """DEPRECATED (removed in 0.6.0): use deploy(file, name)."""
-        return deploy(source_ex, name)
-
-    @mcp.tool(annotations=_DESTRUCTIVE)
-    def install_include(source: _SRC, target_name: Annotated[Optional[str], Field(description="File name to use inside Include/.")] = None) -> dict[str, Any]:
-        """DEPRECATED (removed in 0.6.0): use deploy(file, name) with a .mqh file."""
-        return deploy(source, target_name)
-
-    @mcp.tool(annotations=_RO)
-    def extract_inputs(source: _SRC) -> dict[str, Any]:
-        """DEPRECATED (removed in 0.6.0): use inspect_source(source, aspects=["inputs"])."""
-        return {"file": source, "inputs": inspect_source(source, aspects=["inputs"])["inputs"]}
-
-    @mcp.tool(annotations=_RO)
-    def resolve_includes(source: _SRC, mql_root: Annotated[Optional[str], Field(description="MQL root for <angle> includes.")] = None) -> dict[str, Any]:
-        """DEPRECATED (removed in 0.6.0): use inspect_source(source, aspects=["includes"])."""
-        return inspect_source(source, aspects=["includes"], mql_root=mql_root)["includes"]
-
-    @mcp.tool(annotations=_RO)
-    def extract_doc(source: _SRC) -> dict[str, Any]:
-        """DEPRECATED (removed in 0.6.0): use inspect_source(source, aspects=["docs"])."""
-        return {"file": source, "blocks": inspect_source(source, aspects=["docs"])["docs"]}
-
-    @mcp.tool(annotations=_RO)
-    def find_symbol(symbol: Annotated[str, Field(description="Identifier to search for.")], root: _ROOT,
-                    exts: Annotated[Optional[list[str]], Field(description="File extensions to search.")] = None,
-                    limit: Annotated[int, Field(description="Stop after this many matches.")] = 200) -> dict[str, Any]:
-        """DEPRECATED (removed in 0.6.0): use inspect_source(root=..., symbol=...)."""
-        matches = _analysis.find_symbol(symbol, root, exts=tuple(exts) if exts else (".mq4", ".mq5", ".mqh"), limit=limit)
-        return {"symbol": symbol, "root": root, "match_count": len(matches), "matches": matches}
-
-    @mcp.tool(annotations=_RO)
-    def find_magic_collision(root: _ROOT, var_pattern: Annotated[str, Field(description="Substring identifying magic-number variables.")] = "Magic") -> dict[str, Any]:
-        """DEPRECATED (removed in 0.6.0): use inspect_source(root=..., aspects=["magic"])."""
-        return inspect_source(root=root, aspects=["magic"], var_pattern=var_pattern)["magic"]
-
-    @mcp.tool(annotations=_RO)
-    def lint_basic(source: _SRC) -> dict[str, Any]:
-        """DEPRECATED (removed in 0.6.0): use analyze_mql(source, checks=["lint"])."""
-        return analyze_mql(source, checks=["lint"])["lint"]
-
-    @mcp.tool(annotations=_RO)
-    def check_deprecated(source: _SRC) -> dict[str, Any]:
-        """DEPRECATED (removed in 0.6.0): use analyze_mql(source, checks=["deprecated"])."""
-        return {"file": source, "findings": analyze_mql(source, checks=["deprecated"])["deprecated"]}
-
-    @mcp.tool(annotations=_RO)
-    def code_metrics(source: Annotated[Optional[str], Field(description="Absolute path of one source file.")] = None,
-                     root: Annotated[Optional[str], Field(description="Absolute folder to aggregate over.")] = None) -> dict[str, Any]:
-        """DEPRECATED (removed in 0.6.0): use analyze_mql(source or root, checks=["metrics"])."""
-        return analyze_mql(source=source, root=root, checks=["metrics"])["metrics"]
-
-    @mcp.tool(annotations=_RO)
-    def format_check(source: _SRC, style: Annotated[Optional[str], Field(description="clang-format style string.")] = None) -> dict[str, Any]:
-        """DEPRECATED (removed in 0.6.0): use format_mql(source) (dry run by default)."""
-        return format_mql(source, style=style, write=False)
-
-    @mcp.tool(annotations=_RO)
-    def parse_optimization(path: Annotated[Optional[str], Field(description="Absolute path to a .opt cache.")] = None,
-                           expert: Annotated[Optional[str], Field(description="Expert name to select the cache.")] = None,
-                           symbol: Annotated[Optional[str], Field(description="Symbol to select the cache.")] = None,
-                           period: Annotated[Optional[str], Field(description="Timeframe to select the cache.")] = None,
-                           sample: Annotated[int, Field(description="Passes to include in passes_sample.")] = 50) -> dict[str, Any]:
-        """DEPRECATED (removed in 0.6.0): use read_optimization(...)."""
-        out = read_optimization(path=path, expert=expert, symbol=symbol, period=period, top_n=sample)
-        out["passes_sample"] = out.pop("top")
-        return out
-
-    @mcp.tool(annotations=_RO)
-    def top_passes(opt_path: Annotated[Optional[str], Field(description="Absolute path to a .opt cache.")] = None,
-                   criterion: Annotated[str, Field(description="Pass field to rank by.")] = "profit",
-                   n: Annotated[int, Field(description="How many passes to return.")] = 10,
-                   descending: Annotated[bool, Field(description="true = highest first.")] = True,
-                   expert: Annotated[Optional[str], Field(description="Expert name to select the cache.")] = None,
-                   symbol: Annotated[Optional[str], Field(description="Symbol to select the cache.")] = None,
-                   period: Annotated[Optional[str], Field(description="Timeframe to select the cache.")] = None) -> dict[str, Any]:
-        """DEPRECATED (removed in 0.6.0): use read_optimization(criterion=..., top_n=...)."""
-        return read_optimization(path=opt_path, expert=expert, symbol=symbol, period=period, criterion=criterion, top_n=n, descending=descending)
-
-    @mcp.tool(annotations=_RO)
-    def regression_check(baseline: Annotated[str, Field(description="Absolute path to the baseline report.")],
-                         candidate: Annotated[str, Field(description="Absolute path to the candidate report.")],
-                         guards: Annotated[Optional[dict], Field(description="Percent thresholds per summary key.")] = None) -> dict[str, Any]:
-        """DEPRECATED (removed in 0.6.0): use compare_reports(baseline, candidate, guards=...)."""
-        return _raise_if_error(_reports.regression_check(baseline, candidate, guards=guards))
-
-    @mcp.tool(annotations=_RO)
-    def list_backtests() -> dict[str, Any]:
-        """DEPRECATED (removed in 0.6.0): use get_backtest() without run_id."""
-        return get_backtest()
 
 
 @mcp.resource("mt5://log/{mode}")

@@ -111,10 +111,3 @@ def test_compile_and_deploy_still_renames(terminal, expert, monkeypatch):
     result = server.compile_and_deploy(str(expert.with_suffix(".mq5")), ea_name="Renamed.ex5")
     assert result["ok"] is True
     assert (terminal.experts_dir / "Renamed.ex5").read_bytes() == BINARY
-
-
-@pytest.mark.skipif(not server.LEGACY_TOOLS_ENABLED, reason="deprecated aliases are switched off")
-@pytest.mark.parametrize("alias", ["deploy_ea", "install_include"])
-def test_deprecated_aliases_are_covered_too(terminal, expert, alias):
-    with pytest.raises(ToolError, match="plain file name"):
-        getattr(server, alias)(str(expert), "../escaped.ex5")
