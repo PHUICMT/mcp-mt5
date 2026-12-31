@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Security
+- `compile(log_file=...)` accepts only a `.log` file in the source folder (or below it) or in
+  `MT5_WORK_DIR`. Before, MetaEditor could be pointed at any path and would replace the file there,
+  including the source itself.
+
 ## 0.5.1 (2026-12-31)
 
 ### Security

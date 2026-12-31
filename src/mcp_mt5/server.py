@@ -25,6 +25,7 @@ from .parsers import (
     write_text_preserving,
     iter_journal_lines,
 )
+from .compile_log import checked_log_path
 from .target_name import target_file_name
 from .winpath import win_path
 from .workdir import workdir
@@ -195,7 +196,7 @@ def list_terminals() -> dict[str, Any]:
 def compile(
     source: Annotated[str, Field(description='Absolute Windows path to the .mq4/.mq5/.mqh source file.')],
     include: Annotated[Optional[str], Field(description="MQL root folder (parent of Include/) if different from the active terminal's.")] = None,
-    log_file: Annotated[Optional[str], Field(description='Explicit path for the compile log; defaults to .mt5tmp/<stem>.compile.log next to the source.')] = None,
+    log_file: Annotated[Optional[str], Field(description='Path for the compile log: a .log file in the source folder (or below it) or in MT5_WORK_DIR; defaults to .mt5tmp/<stem>.compile.log next to the source.')] = None,
     timeout_sec: Annotated[int, Field(description='Give up after this many seconds.')] = 300,
     syntax_only: Annotated[bool, Field(description='true = MetaEditor /s syntax check only: faster, produces no binary.')] = False,
 ) -> dict[str, Any]:
@@ -215,7 +216,8 @@ def compile(
 
     inc = Path(include) if include else L.mql_root
     suffix = "syntax" if syntax_only else "compile"
-    log_path = Path(log_file) if log_file else (_workdir(src) / f"{src.stem}.{suffix}.log")
+    work = _workdir(src)
+    log_path = checked_log_path(log_file, [src.parent, work]) if log_file else work / f"{src.stem}.{suffix}.log"
 
     cmd = [str(L.metaeditor), *(["/s"] if syntax_only else []), f"/compile:{win_path(src)}", f"/include:{win_path(inc)}", f"/log:{win_path(log_path)}"]
     started = time.time()
