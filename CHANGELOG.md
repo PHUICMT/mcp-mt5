@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-31)
 
 Evidence layer. A result is only worth comparing when you know what run produced it.
 

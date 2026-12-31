@@ -4,13 +4,13 @@ Future feature ideas for `mcp-mt5`, grouped by impact tier. Effort legend: 🟢 
 
 ---
 
-## Next release: evidence, then research pipeline
+## Next release: research pipeline
 
 0.5.0 turned out to be the protocol/consolidation release, so the research pipeline moved here.
-The evidence layer landed first because the rest of it is worthless without it: a walk-forward
-gate that cannot tell whether two runs tested the same thing just launders a bad comparison.
+The evidence layer came first, in 0.6.0, because a walk-forward gate is only useful when it can tell
+whether two runs tested the same thing.
 
-Already on `main`, unreleased:
+In 0.6.0:
 
 | Feature | Description |
 |---------|-------------|
@@ -112,6 +112,8 @@ Still to build:
 - v0.4.1 — redirect logs to `.mt5tmp/` workdir
 - v0.4.2: correctness pass on compile, reports, optimisation and encoding
 - v0.5.0: protocol release: 39 tools consolidated to 27, typed output, annotations, background runs, resources
+- v0.5.1: plain file names only in `deploy` and `compile_and_deploy`
+- v0.6.0: evidence layer (`date_range`, `provenance`, `comparability`, `diff_runs`), old tool names removed
 
 ---
 
