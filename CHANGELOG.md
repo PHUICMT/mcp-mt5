@@ -4,6 +4,9 @@
 
 Evidence layer. A result is only worth comparing when you know what run produced it.
 
+The evidence layer is covered by tests, but it has not been checked against a finished backtest from a real
+terminal yet. Please open an issue if `date_range`, `provenance` or `diff_runs` disagrees with your report.
+
 ### Added
 - **`date_range` on every backtest run**: what the ini asked for, what the run actually covered,
   and `matched`. The effective range is taken from the report's `Period:` cell, falling back to the
