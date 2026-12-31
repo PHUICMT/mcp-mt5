@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -18,7 +19,9 @@ from pydantic import Field
 
 from .paths import detect_layout, MT5Layout, list_terminal_origins, find_terminal_for_install
 from .parsers import (
+    PARSER_VERSION,
     parse_compile_log,
+    parse_terminal_build,
     parse_tester_journal_notes,
     parse_tester_report,
     read_text_auto,
@@ -128,6 +131,115 @@ def _report_path_from_ini(cfg: Path, L: MT5Layout, portable: bool = False) -> Op
         rel = rel.with_suffix(".xml" if optimization else ".htm")
     base = L.install if portable else L.data
     return rel if rel.is_absolute() else base / rel
+
+
+def _sha256(p: Path) -> Optional[str]:
+    """Content hash of a file, or None when it cannot be read."""
+    try:
+        h = hashlib.sha256()
+        with p.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 16), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
+
+
+_TESTER_INI_KEYS = ("Expert", "Symbol", "Period", "Model", "Optimization", "OptimizationCriterion",
+                    "Deposit", "Currency", "Leverage", "ExecutionMode", "ForwardMode", "FromDate", "ToDate")
+
+
+def _expert_binary(L: MT5Layout, expert: Optional[str]) -> Optional[Path]:
+    """The compiled EA the ini's `Expert=` names, as an absolute path under MQL5/Experts."""
+    if not expert:
+        return None
+    rel = Path(expert.strip('"').replace("\\", "/"))
+    if not rel.suffix:
+        rel = rel.with_suffix(".ex5" if L.edition == "mt5" else ".ex4")
+    return rel if rel.is_absolute() else L.experts_dir / rel
+
+
+def _provenance(L: MT5Layout, cfg: Path, portable: bool, journal_text: str = "") -> dict[str, Any]:
+    """Everything needed to say what a run actually was, months later.
+
+    Answering "why did the result change" starts with knowing the two runs differed in the
+    first place, so this records the config, the binary that ran and the terminal it ran on,
+    by content hash where a hash is possible. Fields that cannot be read are None, never guessed.
+    """
+    tester = {}
+    for key in _TESTER_INI_KEYS:
+        value = _ini_get(cfg, "Tester", key)
+        if value is not None:
+            tester[key.lower()] = value
+    # Credentials live in [Common] next to the server name; only the server name is recorded.
+    server = _ini_get(cfg, "Common", "Server")
+    binary = _expert_binary(L, tester.get("expert"))
+    return {
+        "config": {"path": str(cfg), "sha256": _sha256(cfg)},
+        "tester": tester,
+        "expert_binary": None if binary is None else {
+            "path": str(binary),
+            "exists": binary.exists(),
+            "sha256": _sha256(binary),
+            "mtime": binary.stat().st_mtime if binary.exists() else None,
+        },
+        "terminal": {
+            "exe": str(L.terminal),
+            "data_dir": str(L.data),
+            "terminal_hash": L.terminal_hash,
+            "edition": L.edition,
+            "portable": portable,
+            "build": parse_terminal_build(journal_text),
+            "server": server,
+        },
+        "parser_version": PARSER_VERSION,
+    }
+
+
+def _report_period(report: Path) -> dict:
+    """The `Period:` cell of a report, parsed. Empty dict when the report cannot be read."""
+    try:
+        return parse_tester_report(read_text_auto(report), max_trades=0).get("period") or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _same_day(a: Optional[str], b: Optional[str]) -> bool:
+    return bool(a) and bool(b) and str(a)[:10] == str(b)[:10]
+
+
+def _date_range(cfg: Path, notes: dict, report: Optional[Path]) -> dict[str, Any]:
+    """What the ini asked the tester to cover, against what the run actually covered.
+
+    The tester moves `FromDate` on its own when history does not reach back that far, finishes
+    cleanly and writes a normal report, so two runs can look comparable while covering different
+    periods. `matched=False` means any comparison against another run is answering a different
+    question than the one asked.
+    """
+    req_from = (_ini_get(cfg, "Tester", "FromDate") or "").strip() or None
+    req_to = (_ini_get(cfg, "Tester", "ToDate") or "").strip() or None
+    out: dict[str, Any] = {
+        "requested": {"from": req_from, "to": req_to},
+        "effective": {"from": req_from, "to": req_to},
+        "requested_known": bool(req_from or req_to),
+        "matched": True,
+        "source": "ini",
+    }
+    moved = notes.get("start_time_changed")
+    if isinstance(moved, str) and moved.strip():
+        out["effective"] = {"from": moved.split()[0], "to": req_to}
+        out["matched"] = False
+        out["source"] = "journal:start_time_changed"
+    if report is not None:
+        period = _report_period(report)
+        if period.get("from"):
+            out["report_period"] = period
+            out["effective"] = {"from": period["from"], "to": period.get("to") or out["effective"]["to"]}
+            out["source"] = "report:period"
+            if out["requested_known"]:
+                out["matched"] = (_same_day(req_from, period.get("from"))
+                                  and (not req_to or _same_day(req_to, period.get("to"))))
+    return out
 
 
 def _find_reports(L: MT5Layout, since: Optional[float] = None) -> list[Path]:
@@ -313,13 +425,23 @@ def _finalize_run(L: MT5Layout, cfg: Path, portable: bool) -> "Callable[[Run], d
         else:
             fresh = _find_reports(L, since=start)
             report_path = str(fresh[0]) if fresh else None
+        date_range = _date_range(cfg, journal["notes"], Path(report_path) if report_path else None)
+        warnings = list(journal["warnings"])
+        if not date_range["matched"] and date_range["source"] == "report:period":
+            warnings.append(
+                f"the run covered {date_range['effective']['from']}-{date_range['effective']['to']}, not the "
+                f"requested {date_range['requested']['from']}-{date_range['requested']['to']}; comparing it "
+                "against a run over the requested range compares two different tests"
+            )
         return {
             "latest_tester_log": latest_log,
             "expected_report": str(expected) if expected else None,
             "report_path": report_path,
             "report_uri": _register_report(Path(report_path)) if report_path else None,
             "journal_notes": journal["notes"],
-            "warnings": journal["warnings"],
+            "warnings": warnings,
+            "date_range": date_range,
+            "provenance": _provenance(L, cfg, portable, text or ""),
         }
     return _collect
 
@@ -590,6 +712,8 @@ def read_tester_report(
         "report_uri": _register_report(p),
         "size": len(html),
         "summary": parsed["summary"],
+        "period": parsed["period"],
+        "parser_version": parsed["parser_version"],
         "trade_rows_detected": parsed["trade_rows_detected"],
     }
     if response_format == "detailed":
@@ -838,15 +962,132 @@ def compare_reports(
 ) -> dict[str, Any]:
     """Diff two tester reports key by key (absolute and percent deltas), optionally checking guard thresholds.
 
-    With `guards`, a profit-style metric below its threshold or a drawdown/loss metric above it is a
-    violation. Accepting only improvements across many iterations is selection bias; treat guards as a
-    sanity gate, not proof of robustness. Replaces regression_check.
+    Check `comparability.comparable` first: when it is false the two reports cover different symbols,
+    periods, brokers or starting capital, and every delta below is measuring that difference instead of
+    the change under test. With `guards`, a profit-style metric below its threshold or a drawdown/loss
+    metric above it is a violation, and an incomparable pair is itself a violation. Accepting only
+    improvements across many iterations is selection bias; treat guards as a sanity gate, not proof of
+    robustness. Replaces regression_check.
     """
     out = _raise_if_error(_reports.compare_reports(baseline, candidate))
     if guards is not None:
         reg = _reports.regression_check(baseline, candidate, guards=guards)
         out.update({"guards": reg["guards"], "violations": reg["violations"], "ok": reg["ok"]})
     return out
+
+
+def _load_run_record(ref: str) -> dict[str, Any]:
+    """A run by `run_id` from this process, or by path to a persisted `.mt5tmp/runs/<id>.json`."""
+    try:
+        return _run_view(_runs.get(ref))
+    except KeyError:
+        pass
+    p = Path(ref)
+    if p.exists() and p.is_file():
+        try:
+            rec = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            raise ToolError(f"could not read run record {p}: {e}")
+        view = {k: v for k, v in rec.items() if k != "result"}
+        view.update(rec.get("result") or {})
+        return view
+    raise ToolError(f"unknown run: {ref} (pass a run_id from this server, or the path to a runs/<id>.json)")
+
+
+# Where a run can differ, grouped so the answer can say *what kind* of change is in play.
+_RUN_DIFF_FIELDS = (
+    ("expert", "code", ("tester", "expert")),
+    ("expert_binary_sha256", "code", ("expert_binary", "sha256")),
+    ("config_sha256", "config", ("config", "sha256")),
+    ("symbol", "config", ("tester", "symbol")),
+    ("period", "config", ("tester", "period")),
+    ("model", "config", ("tester", "model")),
+    ("deposit", "config", ("tester", "deposit")),
+    ("from_date", "config", ("tester", "fromdate")),
+    ("to_date", "config", ("tester", "todate")),
+    ("terminal_build", "environment", ("terminal", "build")),
+    ("terminal_server", "environment", ("terminal", "server")),
+    ("terminal_data_dir", "environment", ("terminal", "data_dir")),
+)
+
+
+def _dig(d: Any, path: tuple[str, ...]) -> Any:
+    for key in path:
+        if not isinstance(d, dict):
+            return None
+        d = d.get(key)
+    return d
+
+
+@mcp.tool(annotations=_RO)
+def diff_runs(
+    run_a: Annotated[str, Field(description='Baseline run: a run_id from this server, or a path to a persisted .mt5tmp/runs/<id>.json.')],
+    run_b: Annotated[str, Field(description='Candidate run, in the same form as run_a.')],
+) -> dict[str, Any]:
+    """Compare two backtest runs across code, config and environment before comparing their numbers.
+
+    Use this before explaining a performance difference. It reports every recorded difference
+    between the runs, and `attributable` says whether the evidence can carry an explanation at
+    all: a single changed axis over the same effective period can, two changed axes cannot, and
+    two runs with no recorded difference means the gap is noise or something the record misses.
+    `conclusion` is the honest sentence to repeat; it is often "not enough evidence".
+    """
+    a = _load_run_record(run_a)
+    b = _load_run_record(run_b)
+    pa, pb = a.get("provenance") or {}, b.get("provenance") or {}
+
+    differences: list[dict[str, Any]] = []
+    unknown: list[str] = []
+    for field, axis, path in _RUN_DIFF_FIELDS:
+        va, vb = _dig(pa, path), _dig(pb, path)
+        if va is None or vb is None:
+            unknown.append(field)
+        elif str(va) != str(vb):
+            differences.append({"field": field, "axis": axis, "a": va, "b": vb})
+
+    ra, rb = a.get("date_range") or {}, b.get("date_range") or {}
+    ea, eb = ra.get("effective") or {}, rb.get("effective") or {}
+    if ea and eb and ea != eb:
+        differences.append({"field": "effective_range", "axis": "config", "a": ea, "b": eb})
+    unmatched = [ref for ref, r in ((run_a, ra), (run_b, rb)) if r and not r.get("matched", True)]
+
+    report_comparison = None
+    for path_a, path_b in ((a.get("report_path"), b.get("report_path")),):
+        if path_a and path_b and Path(path_a).exists() and Path(path_b).exists():
+            report_comparison = _reports.compare_reports(path_a, path_b)
+
+    axes = sorted({d["axis"] for d in differences})
+    blockers: list[str] = []
+    if not pa or not pb:
+        blockers.append("one of the runs has no provenance recorded, so what changed is unknown")
+    if unmatched:
+        blockers.append(f"the tester did not cover the requested period in: {', '.join(unmatched)}")
+    if len(axes) > 1:
+        blockers.append(f"more than one axis changed ({', '.join(axes)})")
+    if report_comparison and not report_comparison["comparability"]["comparable"]:
+        blockers.append("the two reports are not comparable (different symbol, period, broker or deposit)")
+
+    if blockers:
+        conclusion = ("We can see what changed, but the evidence does not explain the difference: "
+                      + "; ".join(blockers) + ".")
+    elif not differences:
+        conclusion = ("Nothing recorded differs between these two runs, so any difference in the numbers "
+                      "is noise or comes from something this record does not capture.")
+    else:
+        changed = ", ".join(d["field"] for d in differences)
+        conclusion = f"The only recorded difference is on the {axes[0]} axis ({changed})."
+
+    return {
+        "a": {"ref": run_a, "run_id": a.get("run_id"), "report_path": a.get("report_path"), "date_range": ra},
+        "b": {"ref": run_b, "run_id": b.get("run_id"), "report_path": b.get("report_path"), "date_range": rb},
+        "differences": differences,
+        "changed_axes": axes,
+        "unknown_fields": unknown,
+        "report_comparison": report_comparison,
+        "attributable": not blockers and bool(differences),
+        "blockers": blockers,
+        "conclusion": conclusion,
+    }
 
 
 @mcp.tool(annotations=_DESTRUCTIVE)

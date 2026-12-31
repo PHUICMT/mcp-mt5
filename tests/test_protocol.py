@@ -13,7 +13,7 @@ from mcp_mt5.paths import MT5Layout
 
 pytestmark = pytest.mark.anyio
 
-EXPECTED_TOOL_COUNT = 27 + (len(server.LEGACY_TOOL_NAMES) if server.LEGACY_TOOLS_ENABLED else 0)
+EXPECTED_TOOL_COUNT = 28 + (len(server.LEGACY_TOOL_NAMES) if server.LEGACY_TOOLS_ENABLED else 0)
 
 
 @pytest.fixture

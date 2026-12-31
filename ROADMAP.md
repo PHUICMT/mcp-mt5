@@ -4,17 +4,27 @@ Future feature ideas for `mcp-mt5`, grouped by impact tier. Effort legend: 🟢 
 
 ---
 
-## v0.5.0 — Strategy research pipeline
+## Next release: evidence, then research pipeline
 
-The next minor release focuses on closing the loop from "I have a backtest" to "I trust this backtest". These five tools compose into a research-grade pipeline:
+0.5.0 turned out to be the protocol/consolidation release, so the research pipeline moved here.
+The evidence layer landed first because the rest of it is worthless without it: a walk-forward
+gate that cannot tell whether two runs tested the same thing just launders a bad comparison.
 
-```
-walk_forward_split → run each window → compare_strategies → monte_carlo_trades → markdown_report
-```
+Already on `main`, unreleased:
+
+| Feature | Description |
+|---------|-------------|
+| `date_range` per run | Requested vs effective period, with `matched` |
+| `provenance` per run | Config hash, `.ex5` hash, terminal build, broker server |
+| `comparability` | `compare_reports` refuses to treat two different experiments as one |
+| `diff_runs` | Which axis changed, and an explicit "not enough evidence" verdict |
+
+Still to build:
 
 | Tool | Description | Effort |
 |------|-------------|--------|
 | `walk_forward_split` | Generate IS/OOS `tester.ini` pairs (e.g. 6-month train + 1-month test, sliding window) | 🟢 |
+| **selection ledger** | Count attempts against a given OOS window set and return `attempt_n` with every result, so the 50th accepted "improvement" does not read like the 1st | 🟡 |
 | `monte_carlo_trades` | Shuffle backtest trade order, recompute equity curves, return Sharpe / max-DD distribution | 🟡 |
 | `compare_strategies` | Two EAs over the same config — head-to-head net profit, drawdown, profit factor, Sharpe | 🟢 |
 | `equity_curve_to_image` | Render PnL curve to PNG via matplotlib (optional dep) | 🟢 |
@@ -100,6 +110,8 @@ walk_forward_split → run each window → compare_strategies → monte_carlo_tr
 - v0.3.0 — full dev-loop expansion (18 new tools across analysis/lint/format/refactor/optimization/reports/snapshot)
 - v0.4.0 — roadmap completion (select_terminal, smoke_test, extract_function, 3 MCP resources)
 - v0.4.1 — redirect logs to `.mt5tmp/` workdir
+- v0.4.2: correctness pass on compile, reports, optimisation and encoding
+- v0.5.0: protocol release: 39 tools consolidated to 27, typed output, annotations, background runs, resources
 
 ---
 

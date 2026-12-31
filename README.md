@@ -27,7 +27,7 @@ For runtime trading, pair this with a live-trading MCP — they target different
 
 ## Tools
 
-27 tools (plus 16 deprecated aliases until 0.6.0) and 2 resource templates. Every tool carries MCP annotations (read-only / destructive hints), a typed output schema and per-parameter descriptions; failures are reported as tool errors, never as a normal result with an `error` key.
+28 tools (plus 16 deprecated aliases until 0.6.0) and 2 resource templates. Every tool carries MCP annotations (read-only / destructive hints), a typed output schema and per-parameter descriptions; failures are reported as tool errors, never as a normal result with an `error` key.
 
 ### 🔍 Discovery & terminal selection
 
@@ -69,10 +69,11 @@ For runtime trading, pair this with a live-trading MCP — they target different
 |------|-------------|
 | `patch_tester_ini` | Update `Section.Key` values in a `tester.ini` in place (encoding preserved) |
 | `gen_tester_inputs` | Build a `[TesterInputs]` block from the EA's inputs, optionally written into an ini |
-| `run_backtest` | Launch `terminal64.exe /config:tester.ini`, wait for `ShutdownTerminal=1`, stream progress notifications, return `report_path`, `report_uri`, tester log and journal notes (`history_synchronized`, `final_balance`, `test_passed`, `start_time_changed`…). Retries once when the tester started before the history download finished |
+| `run_backtest` | Launch `terminal64.exe /config:tester.ini`, wait for `ShutdownTerminal=1`, stream progress notifications, return `report_path`, `report_uri`, tester log, journal notes (`history_synchronized`, `final_balance`, `test_passed`, `start_time_changed`…), the `date_range` actually covered and the run's `provenance`. Retries once when the tester started before the history download finished |
 | `start_backtest` / `get_backtest` / `cancel_backtest` | Background runs: launch and get a `run_id` immediately, poll status (or list all runs), kill. Runs persist to `.mt5tmp/runs/` |
 | `read_tester_report` | Parse an MT5/MT4 report into a ~50-field `summary`; `response_format="detailed"` adds every trade row. The HTML itself is served as the `mt5://report/{id}` resource |
-| `compare_reports` | Diff two reports key by key with absolute/percent deltas; pass `guards` to get `violations`/`ok` |
+| `compare_reports` | Diff two reports key by key with absolute/percent deltas; `comparability` says whether the two runs are the same experiment at all; pass `guards` to get `violations`/`ok` |
+| `diff_runs` | Compare two runs across code, config and environment before their numbers. `attributable` is false when two axes changed, when a run missed its requested period, or when nothing recorded differs at all |
 | `read_optimization` | Read a `Tester/cache/*.opt` cache using the layout MetaQuotes published: header, optimised inputs, and the top N passes by any criterion over **all** passes |
 | `kill_terminal` | Kill terminals launched by this server (`all_instances=true` for every instance) |
 
@@ -92,7 +93,7 @@ For runtime trading, pair this with a live-trading MCP — they target different
 
 ### Deprecated aliases (removed in 0.6.0)
 
-The pre-0.5.0 tool names still work in 0.5.x as thin wrappers whose descriptions start with `DEPRECATED`. Set `MCP_MT5_LEGACY_TOOLS=0` to hide them and shrink the tool catalogue to the 27 tools above.
+The pre-0.5.0 tool names still work in 0.5.x as thin wrappers whose descriptions start with `DEPRECATED`. Set `MCP_MT5_LEGACY_TOOLS=0` to hide them and shrink the tool catalogue to the 28 tools above.
 
 | Deprecated name | Use instead |
 |---|---|

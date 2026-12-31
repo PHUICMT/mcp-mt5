@@ -7,6 +7,11 @@ from pathlib import Path
 from typing import Iterator
 
 
+# Bumped whenever the report/journal parsing changes what a caller would read back.
+# Stored next to every parsed result so an old run can be re-parsed when this moves.
+PARSER_VERSION = 1
+
+
 # ---------------------------------------------------------------------------
 # Encoding helpers
 # ---------------------------------------------------------------------------
@@ -247,10 +252,38 @@ def parse_tester_report(html: str, max_trades: int | None = None) -> dict:
 
     return {
         "summary": summary,
+        "period": parse_period_field(summary.get("period")),
+        "parser_version": PARSER_VERSION,
         "trade_rows_detected": len(trade_rows),
         "trades_sample": trade_rows[:5],
         "trades": trade_rows if max_trades is None else trade_rows[:max_trades],
     }
+
+
+_PERIOD_RE = re.compile(
+    r"^\s*(?P<tf>\w+)?\s*\(?\s*(?P<from>\d{4}\.\d{2}\.\d{2})\s*[-–]\s*(?P<to>\d{4}\.\d{2}\.\d{2})\s*\)?"
+)
+
+
+def parse_period_field(value: str | None) -> dict:
+    """Split a report's `Period:` cell into timeframe and the dates the report actually covers.
+
+    MT5 prints `H1 (2020.01.02 - 2024.01.01)`; MT4 and some builds print the timeframe alone.
+    The dates here are the *effective* range: whatever the tester ended up testing, which is
+    not always the range the ini asked for. Unrecognised text yields `{"raw": …}` with no
+    dates rather than a guess.
+    """
+    out: dict = {"raw": value}
+    if not value:
+        return out
+    m = _PERIOD_RE.match(value.replace("\xa0", " "))
+    if not m:
+        out["timeframe"] = value.strip() or None
+        return out
+    out["timeframe"] = (m.group("tf") or "").strip() or None
+    out["from"] = m.group("from")
+    out["to"] = m.group("to")
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -341,4 +374,17 @@ def parse_tester_journal_notes(text: str) -> dict:
     elif notes.get("tested_with_error"):
         detail = notes["tested_with_error"]
         warnings.append("tester journal reports 'tested with error'" + (f": {detail}" if detail is not True else ""))
-    return {"notes": notes, "warnings": warnings}
+    return {"notes": notes, "warnings": warnings, "parser_version": PARSER_VERSION}
+
+
+_BUILD_RE = re.compile(r"\bbuild\s+(\d{3,6})\b", re.IGNORECASE)
+
+
+def parse_terminal_build(text: str) -> int | None:
+    """Terminal build number from a journal, or None when no line states one.
+
+    The startup line names the build (`MetaTrader 5 x64 build 6162 started`). Results from
+    different builds are not always comparable, so the build belongs in a run's record.
+    """
+    m = _BUILD_RE.search(text or "")
+    return int(m.group(1)) if m else None

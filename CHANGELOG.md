@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+Evidence layer. A result is only worth comparing when you know what run produced it.
+
+### Added
+- **`date_range` on every backtest run**: what the ini asked for, what the run actually covered,
+  and `matched`. The effective range is taken from the report's `Period:` cell, falling back to the
+  tester journal's `start time changed to …`. A run that quietly covered a shorter period now says so
+  in `warnings` instead of looking like a normal result.
+- **`provenance` on every backtest run**: the ini path and its sha256, the `[Tester]` fields, the
+  `.ex5` that ran (path, sha256, mtime), and the terminal (exe, data folder, hash, edition, build
+  parsed from the journal, `[Common] Server`). Credentials are never recorded. Persisted with the run
+  under `.mt5tmp/runs/<id>.json`, so an old run can still be identified months later.
+- **`comparability` on `compare_reports`**: two reports are only comparable when symbol, model,
+  deposit, currency, leverage, broker and the tested period agree. A differing `expert` is a note, not
+  a blocker (comparing two EAs is a valid thing to do). With `guards`, an incomparable pair is itself a
+  violation, because the percentages would otherwise be measuring the setup instead of the change.
+- **`diff_runs`** (new tool, 28 total): compare two runs across code, config and environment before
+  comparing their numbers. `attributable` is true only when a single axis changed over the same
+  effective period; otherwise `conclusion` says what changed and that the evidence cannot explain the
+  difference. Two runs with no recorded difference are reported as noise, not explained.
+- `parser_version` alongside every parsed result (`read_tester_report`, journal notes, run records), so
+  a parser fix can be re-run over old runs instead of silently changing their meaning.
+- `read_tester_report` returns `period` split into timeframe and the dates the report covers.
+
 ### Security
 - `compile(log_file=...)` accepts only a `.log` file in the source folder (or below it) or in
   `MT5_WORK_DIR`. Before, MetaEditor could be pointed at any path and would replace the file there,
